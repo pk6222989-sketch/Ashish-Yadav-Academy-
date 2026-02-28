@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ashish Yadav Academy</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/react-router-dom@6/dist/umd/react-router-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <script src="https://unpkg.com/hls.js/dist/hls.min.js"></script>
+
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #0f172a; color: #f3f4f6; }
+        .bg-card { background-color: #1e293b; }
+        .text-primary { color: #4F46E5; }
+        .bg-primary { background-color: #4F46E5; }
+    </style>
+
+    <script>
+        // Tailwind Configuration
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#4F46E5',
+                        secondary: '#10B981',
+                        dark: '#0f172a',
+                        card: '#1e293b',
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef, createContext, useContext } = React;
+        const { BrowserRouter, Routes, Route, Link, useNavigate, useParams } = ReactRouterDOM;
+
+        // --- 1. Supabase Client Setup ---
+        // REPLACE THESE WITH YOUR ACTUAL KEYS
+        const SUPABASE_URL = 'https://your-project-url.supabase.co';
+        const SUPABASE_KEY = 'your-anon-key';
+        const supabase = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+        // --- 2. Auth Context ---
+        const AuthContext = createContext();
+        const AuthProvider = ({ children }) => {
+            const [user, setUser] = useState(null);
+            const [isAdmin, setIsAdmin] = useState(false);
+            const adminEmail = 'pk6222989@gmail.com';
+
+            useEffect(() => {
+                supabase.auth.getSession().then(({ data: { session } }) => {
+                    setUser(session?.user ?? null);
+                    setIsAdmin(session?.user?.email === adminEmail);
+                });
+                const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+                    setUser(session?.user ?? null);
+                    setIsAdmin(session?.user?.email === adminEmail);
+                });
+                return () => subscription.unsubscribe();
+            }, []);
+
+            return (
+                <AuthContext.Provider value={{ user, isAdmin }}>
+                    {children}
+                </AuthContext.Provider>
+            );
+        };
+
+        // --- 3. Components ---
+        const VideoPlayer = ({ src }) => {
+            const videoRef = useRef(null);
+            useEffect(() => {
+                if (Hls.isSupported() && src.endsWith('.m3u8')) {
+                    const hls = new Hls();
+                    hls.loadSource(src);
+                    hls.attachMedia(videoRef.current);
+                } else {
+                    videoRef.current.src = src;
+                }
+            }, [src]);
+
+            return (
+                <div className="relative aspect-video bg-black rounded-xl overflow-hidden shadow-2xl">
+                    <video ref={videoRef} controls className="w-full h-full" />
+                </div>
+            );
+        };
+
+        // --- 4. Pages ---
+        const Home = () => (
+            <div className="flex flex-col items-center justify-center min-h-[70vh] text-center">
+                <h1 className="text-5xl font-extrabold mb-4">Ashish Yadav <span className="text-primary">Academy</span></h1>
+                <p className="text-gray-400 text-lg mb-8">India's Leading Platform for Competitive Exams Preparation.</p>
+                <div className="flex gap-4">
+                    <Link to="/subject/Mathematics" className="bg-primary px-6 py-3 rounded-lg font-bold">Explore Maths</Link>
+                    <Link to="/subject/English" className="bg-secondary text-dark px-6 py-3 rounded-lg font-bold">Explore English</Link>
+                </div>
+            </div>
+        );
+
+        const Login = () => {
+            const [email, setEmail] = useState('');
+            const [password, setPassword] = useState('');
+            const navigate = useNavigate();
+
+            const handleLogin = async (e) => {
+                e.preventDefault();
+                const { error } = await supabase.auth.signInWithPassword({ email, password });
+                if (error) alert(error.message);
+                else navigate('/admin');
+            };
+
+            return (
+                <div className="max-w-md mx-auto mt-20 p-8 bg-card rounded-xl border border-gray-700">
+                    <h2 className="text-2xl font-bold mb-6 text-center text-primary">Admin Login</h2>
+                    <form onSubmit={handleLogin} className="space-y-4">
+                        <input type="email" placeholder="Email" className="w-full p-3 bg-dark rounded border border-gray-700" onChange={e => setEmail(e.target.value)} />
+                        <input type="password" placeholder="Password" className="w-full p-3 bg-dark rounded border border-gray-700" onChange={e => setPassword(e.target.value)} />
+                        <button className="w-full bg-primary py-3 rounded font-bold">Enter Dashboard</button>
+                    </form>
+                </div>
+            );
+        };
+
+        const AdminDashboard = () => {
+            const { isAdmin } = useContext(AuthContext);
+            const [form, setForm] = useState({ title: '', subject: 'Mathematics', desc: '', file: null });
+            const [loading, setLoading] = useState(false);
+
+            if (!isAdmin) return <div className="p-20 text-center text-red-500">Access Denied!</div>;
+
+            const upload = async (e) => {
+                e.preventDefault();
+                setLoading(true);
+                try {
+                    const fileName = `${Date.now()}_video`;
+                    const { error: uploadError } = await supabase.storage.from('videos').upload(fileName, form.file);
+                    if (uploadError) throw uploadError;
+
+                    const { data: { publicUrl } } = supabase.storage.from('videos').getPublicUrl(fileName);
+                    
+                    const { error: dbError } = await supabase.from('lectures').insert([{
+                        title: form.title, subject: form.subject, description: form.desc, video_url: publicUrl
+                    }]);
+                    if (dbError) throw dbError;
+                    alert("Published Successfully!");
+                } catch (err) { alert(err.message); }
+                setLoading(false);
+            };
+
+            return (
+                <div className="max-w-2xl mx-auto mt-10 p-6 bg-card rounded-xl">
+                    <h2 className="text-2xl font-bold mb-6">Upload New Lecture</h2>
+                    <form onSubmit={upload} className="space-y-4">
+                        <input type="text" placeholder="Lecture Title" className="w-full p-3 bg-dark rounded" onChange={e => setForm({...form, title: e.target.value})} required />
+                        <select className="w-full p-3 bg-dark rounded" onChange={e => setForm({...form, subject: e.target.value})}>
+                            <option>Mathematics</option><option>English</option><option>Reasoning</option><option>GS</option>
+                        </select>
+                        <textarea placeholder="Description" className="w-full p-3 bg-dark rounded" onChange={e => setForm({...form, desc: e.target.value})} />
+                        <input type="file" accept="video/*" onChange={e => setForm({...form, file: e.target.files[0]})} required />
+                        <button disabled={loading} className="w-full bg-primary py-3 rounded font-bold">
+                            {loading ? "Uploading..." : "Publish Video"}
+                        </button>
+                    </form>
+                </div>
+            );
+        };
+
+        const SubjectPage = () => {
+            const { subject } = useParams();
+            const [lectures, setLectures] = useState([]);
+
+            useEffect(() => {
+                supabase.from('lectures').select('*').eq('subject', subject)
+                    .then(({ data }) => setLectures(data || []));
+            }, [subject]);
+
+            return (
+                <div className="p-8">
+                    <h2 className="text-3xl font-bold mb-8 text-secondary">{subject} Lectures</h2>
+                    <div className="grid md:grid-cols-3 gap-6">
+                        {lectures.map(l => (
+                            <div key={l.id} className="bg-card p-4 rounded-xl border border-gray-800">
+                                <div className="h-40 bg-dark rounded mb-4 flex items-center justify-center text-4xl">🎬</div>
+                                <h3 className="font-bold text-lg mb-4">{l.title}</h3>
+                                <Link to={`/watch/${l.id}`} className="block text-center bg-primary py-2 rounded font-bold">Watch Now</Link>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            );
+        };
+
+        const WatchPage = () => {
+            const { id } = useParams();
+            const [lecture, setLecture] = useState(null);
+
+            useEffect(() => {
+                supabase.from('lectures').select('*').eq('id', id).single()
+                    .then(({ data }) => setLecture(data));
+            }, [id]);
+
+            if (!lecture) return <p className="p-10 text-center">Loading...</p>;
+
+            return (
+                <div className="max-w-5xl mx-auto p-6">
+                    <VideoPlayer src={lecture.video_url} />
+                    <h1 className="text-3xl font-bold mt-6 text-primary">{lecture.title}</h1>
+                    <p className="mt-4 text-gray-400">{lecture.description}</p>
+                </div>
+            );
+        };
+
+        // --- 5. Main App Layout ---
+        const App = () => {
+            const { isAdmin } = useContext(AuthContext);
+            return (
+                <div className="min-h-screen">
+                    <nav className="p-4 bg-card border-b border-gray-800 flex justify-between items-center sticky top-0 z-50">
+                        <Link to="/" className="text-xl font-bold text-primary">AY Academy</Link>
+                        <div className="space-x-6 hidden md:flex">
+                            <Link to="/subject/Mathematics" className="hover:text-primary">Maths</Link>
+                            <Link to="/subject/English" className="hover:text-primary">English</Link>
+                            {isAdmin && <Link to="/admin" className="text-secondary font-bold">Admin</Link>}
+                            <Link to="/login" className="bg-primary px-4 py-1 rounded">Login</Link>
+                        </div>
+                    </nav>
+                    <Routes>
+                        <Route path="/" element={<Home />} />
+                        <Route path="/login" element={<Login />} />
+                        <Route path="/admin" element={<AdminDashboard />} />
+                        <Route path="/subject/:subject" element={<SubjectPage />} />
+                        <Route path="/watch/:id" element={<WatchPage />} />
+                    </Routes>
+                </div>
+            );
+        };
+
+        // --- Render ---
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(
+            <BrowserRouter>
+                <AuthProvider>
+                    <App />
+                </AuthProvider>
+            </BrowserRouter>
+        );
+    </script>
+</body>
+</html>
